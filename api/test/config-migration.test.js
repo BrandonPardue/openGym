@@ -101,5 +101,16 @@ test('jobEnv carries only the active provider\'s key under its own variable', ()
   const env = cfg.jobEnv('/tmp/x', cfg.credentialFor('alice'));
   assert.equal(env.GEMINI_API_KEY, 'g');
   assert.equal(env.OPENAI_API_KEY, undefined);
+  assert.equal(env.RP_ID, undefined);
   assert.deepEqual(Object.keys(env).sort(), ['GEMINI_API_KEY', 'HOME', 'PATH', 'TMPDIR']);
+});
+
+test('jobEnv for an OpenAI-compatible endpoint injects the base URL and not RP_ID', () => {
+  onDisk({ enabled: true, provider: 'compatible', providerOptions: { compatible: { baseUrl: 'http://ollama:11434/v1' } } });
+  cfg.saveAuth('compatible', { type: 'apikey', data: cfg.encrypt({ token: 'none' }) });
+  const env = cfg.jobEnv('/tmp/x', cfg.credentialFor('alice'));
+  assert.equal(env.OPENAI_COMPAT_API_KEY, 'none');
+  assert.equal(env.OPENAI_BASE_URL, 'http://ollama:11434');
+  assert.equal(env.RP_ID, undefined);
+  assert.equal(env.ADMIN_UIDS, undefined);
 });

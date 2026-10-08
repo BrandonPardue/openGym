@@ -15,7 +15,7 @@ const openai = (await import('../coach/core/adapters/openai.js')).default;
 const gemini = (await import('../coach/core/adapters/gemini.js')).default;
 const compatible = (await import('../coach/core/adapters/compatible.js')).default;
 const { attemptOnce } = await import('../coach/core/pipeline.js');
-const { HTTP_PROVIDERS, validateBaseUrl } = await import('../coach/core/providers.js');
+const { HTTP_PROVIDERS, validateBaseUrl, joinEndpoint } = await import('../coach/core/providers.js');
 const { SYSTEM_PROMPT } = await import('../coach/core/system-prompt.js');
 
 /** A fetch that records what it was asked and answers from a script. Like the real one, it
@@ -101,10 +101,14 @@ test('compatible: the configured base URL, max_tokens, and no Authorization head
   assert.equal(c.headers.authorization, undefined);
   assert.ok('max_tokens' in c.body && !('max_completion_tokens' in c.body));
 
-  // …and with a key, it is sent.
   const g = fakeFetch([ok({ choices: [{ message: { content: ANSWER }, finish_reason: 'stop' }] })]);
   await compatible.invoke({ cfg: cfgCompat, prompt: 'P', env, model: 'llama3', fetch: g });
   assert.equal(g.calls[0].headers.authorization, 'Bearer compat-1');
+
+  const withV1 = { provider: 'compatible', providerOptions: { compatible: { baseUrl: 'http://host.docker.internal:11434/v1' } } };
+  const h = fakeFetch([ok({ choices: [{ message: { content: ANSWER }, finish_reason: 'stop' }] })]);
+  await compatible.invoke({ cfg: withV1, prompt: 'P', env: {}, model: 'llama3', fetch: h });
+  assert.equal(h.calls[0].url, 'http://host.docker.internal:11434/v1/chat/completions');
 });
 
 test('compatible: no endpoint configured, or no model chosen, is a clean failure rather than a request', async () => {
@@ -125,6 +129,16 @@ test('compatible: a server that rejects JSON mode gets the same request once mor
   assert.equal(r.code, 0);
   assert.equal(f.calls.length, 2);
   assert.ok('response_format' in f.calls[0].body);
+  assert.ok(!('response_format' in f.calls[1].body));
+});
+
+test('compatible: any 400 retries once without response_format', async () => {
+  const f = fakeFetch(n => n === 1
+    ? { status: 400, body: { error: { message: 'bad request' } } }
+    : ok({ choices: [{ message: { content: ANSWER }, finish_reason: 'stop' }] }));
+  const r = await compatible.invoke({ cfg: cfgCompat, prompt: 'P', env: {}, model: 'llama3', fetch: f });
+  assert.equal(r.code, 0);
+  assert.equal(f.calls.length, 2);
   assert.ok(!('response_format' in f.calls[1].body));
 });
 
@@ -255,6 +269,11 @@ test('models(): each list shape is read, sorted, and Gemini is filtered to gener
   const r = await openai.models({}, env, { fetch: bad });
   assert.equal(r.ok, false);
   assert.match(r.error, /^401 bad key/);
+
+  const missing = fakeFetch([{ status: 404, body: { error: { message: 'no list' } } }]);
+  const none = await compatible.models(cfgCompat, {}, { fetch: missing });
+  assert.equal(none.ok, true);
+  assert.deepEqual(none.models, []);
 });
 
 test('check(): without a key the runtime is ready and the key is what is missing; with one it lists models', async () => {
@@ -283,11 +302,18 @@ test('check(): the Runtime line names the scheme the endpoint is really called w
 
 test('validateBaseUrl: http(s) only, no credentials, no query, trailing slash dropped', () => {
   assert.deepEqual(validateBaseUrl('http://ollama.lan:11434/'), { ok: true, value: 'http://ollama.lan:11434' });
+  assert.deepEqual(validateBaseUrl('http://host.docker.internal:11434/v1'), { ok: true, value: 'http://host.docker.internal:11434' });
+  assert.deepEqual(validateBaseUrl('https://openrouter.ai/api/v1/'), { ok: true, value: 'https://openrouter.ai/api' });
   assert.deepEqual(validateBaseUrl('  '), { ok: true, value: null });
   assert.equal(validateBaseUrl('ftp://x').ok, false);
+  assert.equal(validateBaseUrl('file:///tmp/x').ok, false);
   assert.equal(validateBaseUrl('http://user:pw@x').ok, false);
   assert.equal(validateBaseUrl('http://x/?key=1').ok, false);
   assert.equal(validateBaseUrl('not a url').ok, false);
+  assert.equal(validateBaseUrl('http:///v1').ok, false);
+  assert.equal(validateBaseUrl('http://x/' + 'a'.repeat(200)).ok, false);
+  assert.equal(joinEndpoint('http://ollama:11434/v1', '/v1/chat/completions'), 'http://ollama:11434/v1/chat/completions');
+  assert.equal(joinEndpoint('http://ollama:11434', '/v1/models'), 'http://ollama:11434/v1/models');
 });
 
 test('models(): OpenAI’s list is cut to what Chat Completions can use; a compatible endpoint is not filtered', async () => {

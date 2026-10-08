@@ -19,7 +19,7 @@
  *
  * A provider is described by a spec (see anthropic.js etc.); this file owns the transport.
  */
-import { HTTP_PROVIDERS, baseUrlFor } from '../providers.js';
+import { HTTP_PROVIDERS, baseUrlFor, joinEndpoint } from '../providers.js';
 
 export const MAX_OUTPUT_TOKENS = 16000;
 const DEFAULT_TIMEOUT_MS = 5 * 60000;
@@ -50,7 +50,18 @@ async function call(fetchImpl, url, init, timeoutMs, signal) {
   if (signal && signal.aborted) ctl.abort();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
-    return await fetchImpl(url, { ...init, signal: ctl.signal });
+    const res = await fetchImpl(url, { ...init, signal: ctl.signal, redirect: 'manual' });
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers && res.headers.get && res.headers.get('location');
+      if (!loc) return res;
+      let next;
+      try { next = new URL(loc, url); } catch { return res; }
+      if (next.protocol !== new URL(url).protocol) {
+        throw new Error('refused a redirect that changes the URL scheme');
+      }
+      return await fetchImpl(next.toString(), { ...init, signal: ctl.signal, redirect: 'error' });
+    }
+    return res;
   } finally {
     clearTimeout(timer);
     if (signal) signal.removeEventListener('abort', onOuter);
@@ -101,11 +112,12 @@ export function httpAdapter(spec) {
       if (!key && !meta.keyOptional) return { ok: false, error: 'no API key configured', models: [] };
       let res;
       try {
-        res = await call(fetchImpl, base + spec.modelsPath, { method: 'GET', headers: spec.headers(key) }, timeoutMs, signal);
+        res = await call(fetchImpl, joinEndpoint(base, spec.modelsPath), { method: 'GET', headers: spec.headers(key) }, timeoutMs, signal);
       } catch (e) {
         return { ok: false, error: e.name === 'AbortError' ? 'timed out' : `could not reach ${hostOf(base)}: ${trim(e.message, 120)}`, models: [] };
       }
       const { data, text } = await readJson(res);
+      if (res.status === 404) return { ok: true, models: [] };
       if (!res.ok) return { ok: false, error: `${res.status} ${trim(spec.errorMessage(data) || text, 200)}`, models: [] };
       let models;
       try { models = spec.readModels(data); } catch { models = null; }
@@ -133,7 +145,7 @@ export function httpAdapter(spec) {
       for (;;) {
         let res;
         try {
-          res = await call(fetchImpl, base + spec.path(chosen), {
+          res = await call(fetchImpl, joinEndpoint(base, spec.path(chosen)), {
             method: 'POST',
             headers: { 'content-type': 'application/json', ...spec.headers(key) },
             body: JSON.stringify(body)
@@ -151,7 +163,7 @@ export function httpAdapter(spec) {
             continue;
           }
           // Some OpenAI-compatible servers reject the JSON-mode flag outright. Once, without it.
-          if (res.status === 400 && spec.withoutJsonMode && !retriedWithoutJsonMode && /response_format|json_schema|json_object|json mode|structured/i.test(msg)) {
+          if (res.status === 400 && spec.withoutJsonMode && !retriedWithoutJsonMode) {
             body = spec.withoutJsonMode(body);
             retriedWithoutJsonMode = true;
             continue;

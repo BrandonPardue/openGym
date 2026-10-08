@@ -214,7 +214,7 @@ export function coachRoutes({ json, readBody, readSession, requireAdmin }) {
       const target = patch.provider || current.provider;
       if (body.model !== undefined) {
         patch.models = { ...current.models };
-        if (body.model) patch.models[target] = String(body.model).slice(0, 80); else delete patch.models[target];
+        if (body.model) patch.models[target] = String(body.model).slice(0, 128); else delete patch.models[target];
       }
       if (body.baseUrl !== undefined) {
         if (!cfgStore.PROVIDERS[target].baseUrl) return json(res, 400, { error: `${target} has a fixed endpoint` });

@@ -188,13 +188,13 @@ export default function AdminCoach() {
 
       {/* ---------- endpoint (compatible only) ---------- */}
       {needsEndpoint && <Step n={num()} title="Endpoint" hint={d.baseUrl || 'Where the model runs'} done={step2Done} {...stepAt()}>
-        <div className="adm-hint">The address of any server that speaks OpenAI's chat API: <b>Ollama</b>, <b>LM Studio</b>, <b>vLLM</b>, <b>OpenRouter</b>, or a gateway of your own. Just the base: no <code>/v1</code>, no key in the URL.</div>
+        <div className="adm-hint">The address of any server that speaks OpenAI's chat API: <b>Ollama</b>, <b>LM Studio</b>, <b>vLLM</b>, <b>llama.cpp</b>, <b>OpenRouter</b>, or <code>https://api.openai.com</code>. A trailing <code>/v1</code> is fine. No key in the URL.</div>
         <div className="adm-field">
           <label>Base URL</label>
-          <TextField key={d.baseUrl || ''} defaultValue={d.baseUrl || ''} placeholder="http://ollama:11434  or  https://openrouter.ai/api" inputMode="url" autoCapitalize="none" autoCorrect="off"
+          <TextField key={d.baseUrl || ''} defaultValue={d.baseUrl || ''} placeholder="http://host.docker.internal:11434  or  http://ollama:11434" inputMode="url" autoCapitalize="none" autoCorrect="off"
             onBlur={e => e.target.value !== (d.baseUrl || '') && patch({ baseUrl: e.target.value })} />
         </div>
-        <div className="adm-hint" style={{ margin: 0 }}>The host is written to the job log, so you can always see where requests went.</div>
+        <div className="adm-hint" style={{ margin: 0 }}>Inside Docker, <code>localhost</code> is the api container, not your machine. Use <code>host.docker.internal</code> (Ollama / LM Studio), <code>172.17.0.1</code> (llama-server on the host), or a compose service name. The host is written to the job log. The key is never shown again.</div>
       </Step>}
 
       {/* ---------- credential ---------- */}
@@ -247,7 +247,7 @@ export default function AdminCoach() {
               {chosenModel && !models.includes(chosenModel) && <option value={chosenModel}>{chosenModel} (not in the list)</option>}
               {models.map(m => <option key={m} value={m}>{m}</option>)}
             </select>
-            : <TextField key={d.provider} defaultValue={chosenModel} placeholder={meta.defaultModel ? `Default: ${meta.defaultModel}` : needsEndpoint ? 'e.g. qwen2.5:3b, or press "List models"' : '(runtime default)'}
+            : <TextField key={d.provider} defaultValue={chosenModel} maxLength={128} placeholder={meta.defaultModel ? `Default: ${meta.defaultModel}` : needsEndpoint ? 'e.g. qwen2.5:3b, or press "List models"' : '(runtime default)'}
               onBlur={e => e.target.value !== chosenModel && patch({ model: e.target.value })} />}
         </div>
         {meta.http && <div className="adm-actions">

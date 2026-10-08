@@ -29,9 +29,16 @@ child process to drop privileges on, no runtime to carry in the image, and nothi
 `coach` user and the `./coach-auth` mount described further down exist for the last two only.
 
 A model on your own LAN is the compatible endpoint with no key: point it at
-`http://ollama.lan:11434` and pick a model from the list it serves. That is the whole
-configuration. (On the server, that is. The phone app's own-key Coach needs `https://`; see
-[On the phone](#on-the-phone).)
+`http://ollama.lan:11434` (a trailing `/v1` is fine) and pick a model from the list it serves.
+That is the whole configuration. (On the server, that is. The phone app's own-key Coach needs
+`https://`; see [On the phone](#on-the-phone).)
+
+**Docker.** The api container's `localhost` is not your machine. For Ollama or LM Studio on the
+host use `http://host.docker.internal:11434`. For llama.cpp `llama-server` on the host,
+`http://172.17.0.1:8080` is typical. A compose service on the same network can be reached by
+name (`http://ollama:11434`). Add `extra_hosts: ["host.docker.internal:host-gateway"]` on the
+`api` service if your engine does not provide that name. `https://api.openai.com` works when
+egress allows it — same chip, your own key.
 
 ## Turning it on
 
@@ -72,8 +79,9 @@ answers on instead, and a key only if it wants one.
 - Toggle the card on.
 - Pick the provider chip.
 - For a compatible endpoint, enter the **Endpoint** — `http://` or `https://`, no username or
-  password in it, no query string. The host is written into the job log so you can see where
-  jobs went.
+  password in it, no query string. A trailing `/v1` is stripped. The host is written into the
+  job log so you can see where jobs went. If the api runs in Docker, see [Docker](#two-kinds-of-provider)
+  above: `localhost` inside the container is not the host.
 - **Use an API key** → paste it. It is encrypted into `./data/coach.json` and is never shown
   again.
 - **List models** asks the endpoint what it serves and turns the model field into a picker.

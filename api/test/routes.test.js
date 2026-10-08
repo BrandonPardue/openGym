@@ -148,6 +148,9 @@ test('the compatible endpoint: base URL is validated, a keyless endpoint counts 
 
     r = await call('POST /api/admin/coach/config', { model: 'llama3' });
     assert.equal(cfg.modelFor(), 'llama3');
+    r = await call('POST /api/admin/coach/config', { model: 'hf.co/' + 'm'.repeat(130) });
+    assert.equal(r.status, 200);
+    assert.equal(cfg.modelFor().length, 128);
   } finally { mock.close(); }
 });
 

@@ -337,6 +337,10 @@ export function jobEnv(jobDir, resolved) {
       : resolved.type === 'apikey' ? meta.apiKeyEnv : null;
     if (name) env[name] = auth.token;
   }
+  if (cfg.provider === 'openai' || cfg.provider === 'compatible') {
+    const base = baseUrlFor(cfg.provider, cfg);
+    if (base) env.OPENAI_BASE_URL = base;
+  }
   // A provider whose runtime keeps its own credential cache needs a home that survives the job,
   // because HOME is a temp dir that dies with it. It is deliberately NOT under ./data — see
   // CREDENTIAL_HOME — so the documented backup of ./data cannot pick up a live refresh token.

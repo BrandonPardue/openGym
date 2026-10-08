@@ -50,7 +50,13 @@ export function baseUrlFor(id, cfg) {
   const meta = HTTP_PROVIDERS[id];
   const set = cfg && cfg.providerOptions && cfg.providerOptions[id] && cfg.providerOptions[id].baseUrl;
   const raw = (typeof set === 'string' && set.trim()) || (meta && meta.defaultBase) || '';
-  return raw.replace(/\/+$/, '');
+  return raw.replace(/\/+$/, '').replace(/\/v1$/i, '');
+}
+
+export function joinEndpoint(base, path) {
+  const b = String(base || '').replace(/\/+$/, '').replace(/\/v1$/i, '');
+  const p = path.startsWith('/') ? path : '/' + path;
+  return b + p;
 }
 
 /**
@@ -61,10 +67,12 @@ export function baseUrlFor(id, cfg) {
 export function validateBaseUrl(raw) {
   const s = String(raw || '').trim();
   if (!s) return { ok: true, value: null };
+  if (s.length > 200) return { ok: false, error: 'the URL is too long' };
   let u;
   try { u = new URL(s); } catch { return { ok: false, error: 'not a valid URL' }; }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return { ok: false, error: 'only http:// and https:// endpoints are supported' };
+  if (!u.hostname || u.hostname === '.' || /^https?:\/\/\//i.test(s)) return { ok: false, error: 'the URL needs a host' };
   if (u.username || u.password) return { ok: false, error: 'put the key in the credential field, not in the URL' };
   if (u.search || u.hash) return { ok: false, error: 'a base URL has no query string' };
-  return { ok: true, value: u.toString().replace(/\/+$/, '') };
+  return { ok: true, value: u.toString().replace(/\/+$/, '').replace(/\/v1$/i, '') };
 }
