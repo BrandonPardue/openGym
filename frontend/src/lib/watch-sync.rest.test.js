@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   buildSnapshot, watchRestTimer, restShape, restAtFor, noteRestChange, watchTickRest, applyRestStep, phoneClock, MAX_OFF_MS,
   needsSetIds, ensureSetIds, rowBySid, addWatchSet, removeWatchSet, setStamp, editedDoneRows, patchSetIn, ensureWatchSet,
-  applyEvents, bindWatchActions, bindWatchAppActions, startWatchSync, _setWatchPluginForTest, _resetWatchSync,
+  applyEvents, bindWatchActions, bindWatchAppActions, bindCircuitActions, startWatchSync, _setWatchPluginForTest, _resetWatchSync,
 } from './watch-sync.js'
 
 const T = 1_800_000_000_000
@@ -34,6 +34,8 @@ describe('the snapshot says what the rest is', () => {
     expect(buildSnapshot(S1(), { timer: { endsAt: T, ready: true } }).active).not.toHaveProperty('restPaused')
     expect(buildSnapshot(S1(), { restAt: T - 10 }).active.restAt).toBe(T - 10)
     expect(buildSnapshot(S1()).active).not.toHaveProperty('restAt')
+    expect(buildSnapshot(S1(), { timer: { endsAt: T + 5000, total: 60, work: true } }).active.restWork).toBe(true)
+    expect(buildSnapshot(S1(), { timer: { endsAt: T + 5000, total: 90 } }).active).not.toHaveProperty('restWork')
   })
 
   it('a circuit\'s paused rest is paused, not gone (#1165)', () => {
@@ -165,6 +167,27 @@ describe('a watch\'s rest event', () => {
     applyEvents([{ id: 'r3', type: 'rest', wid: 'w2', endsAt: T + 99_000, at: T }], () => ({ S }), T)
     expect(u.calls).toHaveLength(2)
     stop()
+  })
+})
+
+describe('a circuit owns the rest (#1681)', () => {
+  it('setDone on Ready starts the clock and does not tick a set', () => {
+    const start = vi.fn(), setDone = vi.fn()
+    bindCircuitActions({ pending: () => true, start, run: () => null, done: vi.fn(), skip: vi.fn(), nudge: vi.fn() })
+    bindWatchActions({ setDone })
+    applyEvents([{ id: 'd1', type: 'setDone', wid: 'w1', exId: '0025', entryIdx: 0, setIdx: 0, sid: 'a', w: 0, r: 5, at: T - 10 }], () => ({ S: S1() }), T)
+    expect(start).toHaveBeenCalled()
+    expect(setDone).not.toHaveBeenCalled()
+  })
+  it('Skip during EMOM work is done, not a useUI rest Skip', () => {
+    const run = { v: 1, i: 1, at: T, cfg: { mode: 'emom', every: 60, count: 2 }, stations: [{ idx: 0, id: '0025', mode: 'reps', reps: 5 }], split: null, paused: null, ended: null, log: [] }
+    const done = vi.fn(), skip = vi.fn(), nudge = vi.fn()
+    bindCircuitActions({ pending: () => false, run: () => run, start: vi.fn(), done, skip, nudge })
+    applyEvents([{ id: 'r1', type: 'rest', wid: 'w1', endsAt: null, at: T - 100 }], () => ({ S: S1() }), T)
+    expect(done).toHaveBeenCalled()
+    expect(skip).not.toHaveBeenCalled()
+    applyEvents([{ id: 'r2', type: 'rest', wid: 'w1', endsAt: T + 75_000, at: T + 1 }], () => ({ S: S1() }), T + 10)
+    expect(nudge).toHaveBeenCalledWith(15)
   })
 })
 

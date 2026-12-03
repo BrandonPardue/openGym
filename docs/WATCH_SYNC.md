@@ -151,6 +151,7 @@ The snapshot's `active` says:
 | `rest` | `{ endsAt, total? }` while a rest runs on the phone (ms, phone clock; `total` in s), else `null` |
 | `restPaused`, `restLeft` | the rest is paused on the phone (#1149, #1165, a circuit's too), holding `restLeft` s; `rest` is `null` then |
 | `restAt` | when the rest was last changed on purpose (ms, phone clock): a start, ±15, Skip, a pause, a resume, here or by a watch's event. Not sent before the first change in that workout |
+| `restWork` | this rest is a circuit work interval (EMOM/intervals); Done/Skip is `useCircuit.done()`, not a set rest. Older watches ignore it |
 
 Every change of the rest made on purpose has a time on the phone's clock. The phone keeps the time
 of the newest change it applied (`restAt`, kept on disk with its workout, `gym_watch_rest`), and so

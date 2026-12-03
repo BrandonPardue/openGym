@@ -11,7 +11,7 @@ import { create } from 'zustand'
 import { useStore } from './useStore.js'
 import { useUI } from './useUI.js'
 import {
-  startRun, tickRun, doneStep, skipStep, pauseRun, resumeRun, stopRun, runStep, stepEndsAt, leftOf,
+  startRun, tickRun, doneStep, skipStep, pauseRun, resumeRun, stopRun, nudgeRun, runStep, stepEndsAt, leftOf,
   logStation, trimUnlogged, runResult, circuitOf, stationsOf, lockCues, programAdvance, stationNow,
 } from '../lib/circuit.js'
 import { cueWords } from '../lib/circuit-copy.js'
@@ -25,7 +25,7 @@ import { MOBILE } from '../lib/mobile.js'
 import { armRestAlert, disarmRestAlert } from '../lib/rest-alert.js'
 import { accentValue } from '../lib/accent.js'
 import { t } from '../lib/i18n.js'
-import { bindCircuitSource, circuitChanged } from '../lib/watch-sync.js'
+import { bindCircuitSource, bindCircuitActions, circuitChanged, noteRestChange, watchRestTimer } from '../lib/watch-sync.js'
 
 const KEY = 'gym_circuit_v1'
 const TICK_MS = 200
@@ -190,6 +190,7 @@ export const useCircuit = create((set, get) => ({
 
   done() { const run = get().run; if (run) { unlock(sound()); get().apply(doneStep(run, Date.now())) } },
   skip() { const run = get().run; if (run) get().apply(skipStep(run, Date.now())) },
+  nudge(sec) { const run = get().run; if (run) get().apply(nudgeRun(run, sec, Date.now())) },
   pause() {
     const run = get().run
     if (!run || run.paused != null || run.ended) return
@@ -279,8 +280,22 @@ export function wireCircuit() {
   wired = true
   // The watches count a circuit's rests too (lib/watch-sync.js), told when a step changes.
   bindCircuitSource(() => useCircuit.getState().run)
+  bindCircuitActions({
+    run: () => useCircuit.getState().run,
+    pending: () => { const s = useCircuit.getState(); return !!(s.open && s.pending && !s.run) },
+    start: () => useCircuit.getState().start(),
+    done: () => useCircuit.getState().done(),
+    skip: () => useCircuit.getState().skip(),
+    nudge: sec => useCircuit.getState().nudge(sec),
+  })
   const stepOf = r => (r ? `${r.i}|${r.at}|${r.paused}|${r.ended}|${r.split}` : '')
-  useCircuit.subscribe((s, prev) => { if (stepOf(s.run) !== stepOf(prev.run)) circuitChanged() })
+  const pendingOf = s => (s.open && s.pending && !s.run ? `${s.pending.idx}` : '')
+  useCircuit.subscribe((s, prev) => {
+    if (stepOf(s.run) === stepOf(prev.run) && pendingOf(s) === pendingOf(prev)) return
+    const A = S()?.active
+    if (A?.id) noteRestChange(A.id, watchRestTimer())
+    circuitChanged()
+  })
   useStore.subscribe((s, prev) => {
     const run = useCircuit.getState().run
     if (!run) return

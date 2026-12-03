@@ -74,6 +74,7 @@ struct ActiveWorkout: Codable, Equatable {
     var restLeft: Double? = nil
     /// Each muscle's name in the app's language, for the Muscles page. Older phones never send it.
     var muscleNames: [String: String]? = nil
+    var restWork: Bool? = nil
 }
 
 struct RestInfo: Codable, Equatable {

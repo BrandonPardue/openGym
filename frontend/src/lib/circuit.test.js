@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   cleanCircuit, defaultCircuit, circuitOf, setCircuit, roundsPerStation, stationsOf, stepAt, stepCount,
-  startRun, tickRun, doneStep, skipStep, pauseRun, resumeRun, stopRun, leftOf, runStep, logStation,
+  startRun, tickRun, doneStep, skipStep, pauseRun, resumeRun, stopRun, nudgeRun, leftOf, runStep, logStation,
   trimUnlogged, runResult, nextProgram, programAdvance, applyProgramAdvances, withoutAdvances, previousResult, compareResult, stationSuggestions, lockCues,
   plannedLength, nextWorkAfter, PREP_SEC, RUNWALK, RUNWALK_WARM, rememberRegular, restoreRegular,
 } from './circuit.js'
@@ -110,6 +110,15 @@ describe('the run', () => {
     const { events } = tickRun(d.run, T + 1000 + 60_000)
     expect(events.filter(e => e.type === 'work')).toEqual([])
     expect(runResult(stopRun(tickRun(d.run, T + 1000 + 60_000).run, T + 1000 + 61_000).run).stations[0].done).toBe(1)
+  })
+  it('nudge moves a timed step, and skips when −15 would end it', () => {
+    let run = startRun({ unit: [0], cfg: { mode: 'emom', every: 60, count: 1 }, stations: [S(0)] }, T)
+    run = doneStep(run, T + 1000).run
+    const plus = nudgeRun(run, 15, T + 1000)
+    expect(plus.events).toEqual([])
+    expect(plus.run.at).toBe(run.at + 15_000)
+    const cut = nudgeRun(plus.run, -80, T + 1000)
+    expect(cut.run.ended).toBe('done')
   })
   it('pause moves every clock out', () => {
     let run = startRun({ unit: [0], cfg: { mode: 'amrap', cap: 60 }, stations: [S(0)] }, T)

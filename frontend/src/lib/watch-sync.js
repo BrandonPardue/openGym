@@ -55,24 +55,11 @@ import { plannedType } from './health-connect.js'
 import { exView, exConverted, exUnitOf, viewEntry, viewRow, shownWeight, storedWeight } from './ex-unit.js'
 import { streakInfo } from './streak.js'
 import { accentValue, accentPair, customAccentVars } from './accent.js'
-import { circuitClock } from './circuit.js'
+import { watchRestTimer, consumeCircuitSetDone, consumeCircuitRest, _resetWatchCircuit } from './watch-circuit.js'
+export { bindCircuitSource, bindCircuitActions, watchRestTimer } from './watch-circuit.js'
 
-// A circuit's clock (lib/circuit.js, store/useCircuit.js), when one runs: its rests and its get
-// ready go to the watch as the rest it already counts down; the station on now is the current
-// exercise (`cur`). The watch apps have no screen for a circuit's work interval or its round, so
-// those stay on the phone. The store tells this module, rather than this module importing it.
-let circuitRun = () => null
 const circuitListeners = new Set()
-export function bindCircuitSource (get) { circuitRun = typeof get === 'function' ? get : () => null }
 export function circuitChanged () { for (const fn of circuitListeners) { try { fn() } catch { /* the next change tries again */ } } }
-/** The rest the watch should count: a circuit's rest when its clock runs, else the rest timer. */
-export function watchRestTimer (timer, run = circuitRun()) {
-  const cc = circuitClock(run)
-  // A paused rest is said as paused (#1149, #1165): the watch then holds its countdown instead of
-  // taking the missing end for a Skip.
-  if (cc) return cc.kind === 'rest' ? { endsAt: cc.endsAt, total: cc.total, ...(cc.paused ? { paused: true, left: cc.left } : {}) } : null
-  return timer
-}
 
 /* ---------- one rest, wherever it is changed (watch-sync round, 1.4.5) ---------- */
 
@@ -100,6 +87,11 @@ function readRestClock () {
 function writeRestClock (c) {
   restClock = c
   try { localStorage.setItem(REST_CLOCK_KEY, JSON.stringify(c)) } catch { /* then a reopened app counts its restored rest as new once */ }
+}
+function stampCircuitRestNow (wid, at) {
+  if (!wid) return
+  const t = watchRestTimer()
+  writeRestClock({ wid, at: Math.max(num(at) || Date.now(), 1), shape: restShape(t) })
 }
 /** The rest as the watches see it: '' for none (or its Ready), `r<endsAt>` running, `p<left>` paused. */
 export function restShape (t) {
@@ -453,6 +445,7 @@ export function buildSnapshot(S, { timer = null, ready = null, activeAt = null, 
       // When the rest was last changed on purpose (phone clock): a watch follows only a change
       // newer than its own newest, so a Skip here (rest null, this newer) ends the watch's too.
       ...(num(restAt) > 0 ? { restAt: num(restAt) } : {}),
+      ...(timer && timer.work ? { restWork: true } : {}),
       entries: A.entries.filter(e => e && e.id != null).map(e => ({ ...watchEntry(e, H, S), ...musclesFor(e) })),
       // The names of those muscles in the app's language, for the watch's Muscles page.
       ...muscleNames(A.entries),
@@ -771,35 +764,29 @@ function applyEach (events, getState, now = Date.now()) {
         if (!appHandlers) break
         appHandlers.patchSet(whereOf(ev), tickFields(ev), { ifNewer: num(ev.at) })
       } else if (ev.type === 'setDone' && ours) {
-        if (!handlers) {
+        if (consumeCircuitSetDone()) {
+          stampCircuitRestNow(A.id, Math.max(now, (num(ev.at) || now) + 1))
+        } else if (!handlers) {
           // The tick is the workout screen's to apply: open it, and the queue drains when it binds.
           if (appHandlers?.openWorkout) appHandlers.openWorkout()
           break
-        }
-        const hit = rowOf(A, ev)
-        // `restEnd`: the end of the rest the watch started for this set (0: none), for the phone's
-        // to end with it (watchTickRest).
-        if (hit) handlers.setDone(hit[0], hit[1], { w: num(ev.w), r: num(ev.r), at: num(ev.at), hr: sanitizeHr(ev.hr), ...extraOf(ev), ...(ev.restEnd === 0 || num(ev.restEnd) ? { restEnd: num(ev.restEnd) } : {}) })
-        // The workout here has no such row: the exercise was taken out on the phone while the watch
-        // logged it, a row was removed, or the watch started a routine the phone has changed (or
-        // deleted) since the watch last heard. A set done at the wrist is never thrown away: the
-        // workout gets the row with the set in it, in one change (ensureWatchSet), as a set for a
-        // workout already saved does. Only an exercise this phone does not know is let go of.
-        else if (!A.editingWorkoutId && appHandlers?.ensureSet) {
-          appHandlers.ensureSet(whereOf(ev, A.id), tickFields(ev))
-          // The rest the watch started for it is the phone's too, as for a set the screen ticks.
-          if (uiRef && (ev.restEnd === 0 || num(ev.restEnd))) {
-            const t = uiRef.getState().timer
-            applyRestStep(uiRef, watchTickRest({ before: t, timer: t, at: num(ev.at), restEnd: num(ev.restEnd), restAt: restAtFor(A.id), now }), { wid: A.id, at: num(ev.at) || now })
+        } else {
+          const hit = rowOf(A, ev)
+          if (hit) handlers.setDone(hit[0], hit[1], { w: num(ev.w), r: num(ev.r), at: num(ev.at), hr: sanitizeHr(ev.hr), ...extraOf(ev), ...(ev.restEnd === 0 || num(ev.restEnd) ? { restEnd: num(ev.restEnd) } : {}) })
+          else if (!A.editingWorkoutId && appHandlers?.ensureSet) {
+            appHandlers.ensureSet(whereOf(ev, A.id), tickFields(ev))
+            if (uiRef && (ev.restEnd === 0 || num(ev.restEnd))) {
+              const t = uiRef.getState().timer
+              applyRestStep(uiRef, watchTickRest({ before: t, timer: t, at: num(ev.at), restEnd: num(ev.restEnd), restAt: restAtFor(A.id), now }), { wid: A.id, at: num(ev.at) || now })
+            }
           }
         }
       } else if (ev.type === 'rest' && ours) {
-        // +15, −15 or Skip on the watch (`endsAt` the rest's new end, null for Skip): the phone's
-        // rest follows when this is newer than its own last change, through the timer's own
-        // actions (a Skip counts the next hold in, as the phone's own Skip does). Needs no screen.
-        if (!uiRef) break
         const at = num(ev.at) || now
-        if (at > restAtFor(A.id) && !A.editingWorkoutId) {
+        if (!A.editingWorkoutId && at > restAtFor(A.id) && consumeCircuitRest(ev, now)) {
+          stampCircuitRestNow(A.id, Math.max(now, at + 1))
+        } else if (!uiRef) break
+        else if (at > restAtFor(A.id) && !A.editingWorkoutId) {
           const end = num(ev.endsAt)
           applyRestStep(uiRef, end == null ? { skip: Math.min(at, now) } : end > now + 500 ? { align: end } : { end: true }, { wid: A.id, at })
         }
@@ -1375,7 +1362,7 @@ async function runLink (p, { useStore, useUI }, { health = true, clips: withClip
 
 // Test seams.
 export function _setWatchPluginForTest (plugin, getState) { pluginP = Promise.resolve(plugin ? { WatchBridge: plugin } : null); getStateRef = getState || null }
-export function _resetWatchSync () { restClock = null; uiRef = null; extraLinks.clear(); ackListeners.clear(); startedOnWatch.clear(); claimedByWatch.clear(); handlers = null; appHandlers = null; pluginP = null; getStateRef = null; draining = null; drainAgain = false; rerunSoon = false; clearTimeout(rerunTm); rerunTm = null; failedTries.clear(); editedHere = { wid: null, at: 0 }; openedHere = { wid: null, at: 0 }; applyingWatch = false }
+export function _resetWatchSync () { restClock = null; uiRef = null; extraLinks.clear(); ackListeners.clear(); startedOnWatch.clear(); claimedByWatch.clear(); handlers = null; appHandlers = null; pluginP = null; getStateRef = null; draining = null; drainAgain = false; rerunSoon = false; clearTimeout(rerunTm); rerunTm = null; failedTries.clear(); editedHere = { wid: null, at: 0 }; openedHere = { wid: null, at: 0 }; applyingWatch = false; _resetWatchCircuit() }
 
 /**
  * Writes `fields` (heart rate) onto one set: in the running session when it is that workout, else in

@@ -287,6 +287,8 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
             && (restPausedAt != nil || (restEndsAt ?? .distantPast) > Date())
     }
 
+    var restWork: Bool { workout?.restWork == true }
+
     /// When the phone paused the workout (#976), nil while it runs.
     var workoutPausedAt: Date? {
         guard let d = SafeNum.date(ms: workout?.pausedAt), d.timeIntervalSince1970 > 0 else { return nil }
@@ -719,7 +721,7 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
                                               at: nowMs, id: UUID().uuidString, hr: hr, off: off)
         let (to, rest) = SessionCore.next(after: next, entry: ei, set: si)
         let restFor = e.restSec ?? w.restSec
-        let rests = rest && restFor > 0 && to < (next.workout?.entries.count ?? 0)
+        let rests = w.restWork != true && rest && restFor > 0 && to < (next.workout?.entries.count ?? 0)
         // Protocol 2: the rest this tick starts goes with it (0: none), so the phone runs the same one
         // even while its page sleeps; the watch's rest stamp moves to the tick (rule 4).
         var event = event0
@@ -838,6 +840,11 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
     /// Skip on the rest: the rest ends, and a hold that starts by itself counts in.
     func skipRestAndGo() {
         guard touchAllowed else { return }
+        if restWork {
+            if restPausedAt != nil { return }
+            completeSet()
+            return
+        }
         let had = restEndsAt != nil
         skipRest()
         if had { sendRest(nil) }

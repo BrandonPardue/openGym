@@ -55,18 +55,20 @@ final class ProtocolTwoTests: XCTestCase {
     }
 
     func testTheSnapshotsNewFieldsAreReadAndAnOlderPhoneStillWorks() throws {
-        let json = #"{"v":1,"now":1700000000500,"active":{"id":"w","name":"A","unit":"kg","cur":0,"restSec":90,"restAt":1700000000000,"restPaused":true,"restLeft":42,"rest":{"endsAt":1700000090000,"total":90},"entries":[{"id":"x","name":"X","mode":"reps","sets":[{"w":1,"r":2,"done":false,"warmup":false,"sid":"a1"}]}]}}"#
+        let json = #"{"v":1,"now":1700000000500,"active":{"id":"w","name":"A","unit":"kg","cur":0,"restSec":90,"restAt":1700000000000,"restPaused":true,"restLeft":42,"restWork":true,"rest":{"endsAt":1700000090000,"total":90},"entries":[{"id":"x","name":"X","mode":"reps","sets":[{"w":1,"r":2,"done":false,"warmup":false,"sid":"a1"}]}]}}"#
         let s = try JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))
         XCTAssertEqual(s.now, 1_700_000_000_500)
         XCTAssertEqual(s.active?.restAt, 1_700_000_000_000)
         XCTAssertEqual(s.active?.restPaused, true)
         XCTAssertEqual(s.active?.restLeft, 42, "seconds, as the phone's timer holds them (watch-sync.js buildSnapshot)")
+        XCTAssertEqual(s.active?.restWork, true)
         XCTAssertEqual(s.active?.rest?.total, 90)
         XCTAssertEqual(s.active?.entries[0].sets[0].sid, "a1")
         let old = #"{"v":1,"active":{"id":"w","name":"A","unit":"kg","cur":0,"restSec":90,"entries":[]}}"#
         let o = try JSONDecoder().decode(Snapshot.self, from: Data(old.utf8))
         XCTAssertNil(o.now)
         XCTAssertNil(o.active?.restAt)
+        XCTAssertNil(o.active?.restWork)
     }
 
     /* ---------- rule 3: following the phone's rest ---------- */

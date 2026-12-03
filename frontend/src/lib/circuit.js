@@ -369,6 +369,16 @@ export function pauseRun(run, now = Date.now()) {
   return { ...tickRun(run, now).run, paused: now }
 }
 
+export function nudgeRun(run, sec, now = Date.now()) {
+  if (!run || run.ended || run.paused != null) return { run, events: [] }
+  const s = Math.round(Number(sec))
+  if (!s) return { run, events: [] }
+  const end = stepEndsAt(run)
+  if (end == null) return { run, events: [] }
+  if (end + s * 1000 <= now) return skipStep(run, now)
+  return { run: { ...run, at: run.at + s * 1000 }, events: [] }
+}
+
 /** Resume: every clock of the run moves out by the time it stood still. */
 export function resumeRun(run, now = Date.now()) {
   if (!run || run.paused == null) return run

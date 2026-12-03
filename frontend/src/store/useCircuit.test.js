@@ -108,9 +108,9 @@ describe('the circuit player\'s clock', () => {
     const work = useCircuit.getState().run
     live = buildLiveActivity(useStore.getState().S, null, { circuit: work })
     expect(live.state).toMatchObject({ holdKind: 'hold', holdEndsAt: 1_000_000 + PREP_SEC * 1000 + 20_000, restEndsAt: null })
-    // a work interval is not a rest on the watch
-    expect(watchRestTimer({ endsAt: 5 }, work)).toBe(null)
+    expect(watchRestTimer({ endsAt: 5 }, work)).toEqual({ endsAt: 1_000_000 + PREP_SEC * 1000 + 20_000, total: 20, work: true })
     expect(watchRestTimer({ endsAt: 5 }, null)).toEqual({ endsAt: 5 })
+    expect(watchRestTimer(null, null, true)).toEqual({ paused: true, left: PREP_SEC })
   })
 
   it('a finish with the clock still going stops it and keeps what was done', () => {
